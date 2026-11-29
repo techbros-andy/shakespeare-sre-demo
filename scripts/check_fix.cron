@@ -1,0 +1,1 @@
+*/15 * * * * /usr/bin/python3 /home/hatch/workspace/dibya-debugs-kit/sre-guide/demo/scripts/check_fix.py >> /home/hatch/workspace/dibya-debugs-kit/sre-guide/demo/logs/check_fix.log 2>&1
