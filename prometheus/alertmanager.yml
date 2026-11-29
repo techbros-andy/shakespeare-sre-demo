@@ -1,0 +1,30 @@
+# Alertmanager config — Shakespeare SRE demo.
+# The three buckets of Ch 10, for real:
+#   page-worthy      -> simulated pager webhook (control surface :8199)
+#   important, subcritical -> real ticket file (markdown queue in the demo repo)
+#   everything else  -> dashboards (logged only)
+route:
+  group_by: ["alertname"]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 5m
+  receiver: dashboard
+  routes:
+    - matchers: ['severity="page"']
+      receiver: pager
+    - matchers: ['severity="ticket"']
+      receiver: tickets
+
+receivers:
+  - name: pager
+    webhook_configs:
+      - url: "http://127.0.0.1:8199/webhook/pager"
+        send_resolved: true
+  - name: tickets
+    webhook_configs:
+      - url: "http://127.0.0.1:8199/webhook/ticket"
+        send_resolved: true
+  - name: dashboard
+    webhook_configs:
+      - url: "http://127.0.0.1:8199/webhook/dashboard"
+        send_resolved: true

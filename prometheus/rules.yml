@@ -1,0 +1,60 @@
+# Alert rules — Shakespeare SRE demo.
+# The first rule is the book's rule (Ch 10): error ratio over ten minutes
+# exceeds one percent AND errors exceed one per second, sustained 2 min.
+# The second rule is the script's simplified example (5 min), kept as its
+# own rule so the two are never confused on screen (adaptation A3).
+groups:
+  - name: shakespeare
+    rules:
+      - alert: ShakespeareHighErrorRate
+        expr: |
+          (sum(rate(http_requests_total{status="500"}[10m]))
+           / sum(rate(http_requests_total[10m]))) > 0.01
+          and
+          sum(rate(http_requests_total{status="500"}[10m])) > 1
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "Shakespeare search error rate above 1% (book rule)"
+          description: "More than 1% of requests failed over 10 minutes and errors exceed 1/s. Book example: page on-call."
+
+      - alert: ShakespeareHighErrorRateSimplified
+        expr: |
+          (sum(rate(http_requests_total{status="500"}[5m]))
+           / sum(rate(http_requests_total[5m]))) > 0.01
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Shakespeare search error rate above 1% (simplified example)"
+          description: "More than 1% of requests failed for five minutes. Simplified example from the script."
+
+      - alert: ShakespeareHighLatency
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le) (rate(http_request_duration_seconds_bucket{endpoint="/search"}[5m]))) > 0.5
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Shakespeare search p99 latency above 500 ms"
+          description: "99th percentile search latency is over half a second for 5 minutes. Important, not page-worthy: file a ticket."
+
+      - alert: ShakespeareReplicaDown
+        expr: proxy_backend_up == 0
+        for: 1m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Shakespeare replica {{ $labels.backend }} down"
+          description: "The load balancer reports a replica unhealthy for over a minute."
+
+      - alert: ShakespeareProberFailing
+        expr: prober_check_success == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: "Black-box prober failing"
+          description: "The outside-in check of the public URL is failing — users cannot search, even if the replicas look healthy."
