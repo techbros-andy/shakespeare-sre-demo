@@ -122,7 +122,7 @@ class Metrics:
             return {
                 "counts": dict(self.counts),
                 "lat_sum": dict(self.lat_sum),
-                "bucket_counts": {(e, str(le)): v
+                "bucket_counts": {(e, str(float(le))): v
                                   for (e, le), v in self.bucket_counts.items()},
                 "in_flight": self.in_flight,
                 "uptime_s": round(time.time() - self.started, 1),
