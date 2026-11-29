@@ -269,6 +269,27 @@ class Control:
                       kind="engineering")
         return "replica :8104 stopped; proxy back to :8101 :8102 :8103"
 
+    def kill_port(self, port):
+        """Stop one replica by port and hold it down (Ch 2 / Ch 5: hold
+        :8102 down so a hand restart can be shown without the supervisor
+        racing it)."""
+        state = self.load_state()
+        if port in state["down"]:
+            return f"replica :{port} already down"
+        pid = self.pid_of(f"frontend-{port}")
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        state["down"] = sorted(set(state["down"]) | {port})
+        self.save_state(state)
+        self.log_toil("kill-replica",
+                      f"replica :{port} (pid {pid}) stopped and held down "
+                      f"by demo harness")
+        return (f"replica :{port} stopped and held down (supervisor will "
+                f"NOT restart it until reset / restore-replica)")
+
     def do_action(self, action):
         state = self.load_state()
         if action == "surge":
@@ -303,6 +324,8 @@ class Control:
             self.log_toil("slow-off", msg, kind="engineering")
         elif action == "kill-replica":
             return self.kill_replica()
+        elif action.startswith("kill-") and action[5:].isdigit():
+            return self.kill_port(int(action[5:]))
         elif action == "restore-replica":
             return self.restore_replicas()
         elif action == "bad-config":
@@ -583,6 +606,7 @@ def make_handler(ctrl):
                 ("slow", "Slow — +800 ms on replica :8102"),
                 ("fail", "Fail — search lookups return 500"),
                 ("kill-replica", "Kill replica — stop one replica (held down)"),
+                ("kill-8102", "Kill :8102 — hold that replica down"),
                 ("restore-replica", "Restore replica — let the supervisor restart it"),
                 ("bad-config", "Bad config — push a breaking config (crash loop)"),
                 ("rollback", "Rollback — restore last good config"),
