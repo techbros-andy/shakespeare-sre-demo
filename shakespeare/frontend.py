@@ -138,16 +138,6 @@ def percentile(sorted_samples, pct):
     return round(sorted_samples[idx] * 1000, 1)
 
 
-# DEAD CODE — Ch 9 demo ("delete dead code", negative lines of code).
-# Nothing calls this. It is deleted on camera in Chapter 9; it stays in
-# git history so the deletion is reversible. Do not call it.
-def _unused_legacy_lookup(word, index):
-    results = []
-    for w in list(index.keys()):
-        for _ in range(3):
-            if w == word:
-                results.append(index[w])
-    return results
 
 
 class Frontend:
