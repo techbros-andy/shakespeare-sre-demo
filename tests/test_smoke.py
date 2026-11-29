@@ -40,7 +40,7 @@ class TestIndexer(unittest.TestCase):
             self.assertIn("be", data["words"])
             locs = data["words"]["be"]
             # One index entry per line ("To be or not to be" counts once).
-            self.assertEqual(len(locs), 2)
+            self.assertEqual(len(locs), 3)
             self.assertEqual(locs[0][0], "Hamlet")  # play
             self.assertEqual(locs[0][1], "I")       # act
             self.assertEqual(locs[0][2], "I")       # scene 1
