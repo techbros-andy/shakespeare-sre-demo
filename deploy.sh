@@ -80,7 +80,8 @@ cp "$REPO/VERSION" "$DEMO_DIR/VERSION"
 log "synced release $VERSION into the demo tree"
 
 restart_replica() { # restart_replica <port>
-  local port="$1" pidfile="$DEMO_DIR/data/pids/frontend-$port.pid"
+  local port="$1"
+  local pidfile="$DEMO_DIR/data/pids/frontend-$port.pid"
   local pid=""; [ -f "$pidfile" ] && pid="$(cat "$pidfile")"
   [ -n "$pid" ] && kill "$pid" 2>/dev/null || true
   log "restarting replica :$port (canary/fleet step)"
