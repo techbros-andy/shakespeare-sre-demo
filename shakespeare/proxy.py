@@ -23,7 +23,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 BACKENDS = [8101, 8102, 8103]
 
-DEFAULT_STATE = {"shed_pct": 100, "down": []}
+DEFAULT_STATE = {"shed_pct": 100, "down": [],
+                 "backends": [8101, 8102, 8103]}  # live list; the
+                 # control surface may add a 4th replica (Ch 4)
 
 
 def load_state(path):
@@ -42,6 +44,7 @@ class Proxy:
         self.args = args
         self.lock = threading.Lock()
         self.healthy = {p: False for p in BACKENDS}
+        self.backends = list(BACKENDS)  # live list, re-read from state
         self.rr = 0
         self.counts = {}  # status -> int
         self.in_flight = 0
@@ -51,7 +54,19 @@ class Proxy:
 
     def _health_loop(self):
         while True:
-            for port in BACKENDS:
+            # Backends are live: the control surface may add a replica
+            # (Ch 4 control loop) or remove one; re-read each round.
+            try:
+                wanted = load_state(self.args.state).get("backends") or BACKENDS
+                wanted = [int(p) for p in wanted if 8100 < int(p) < 8200]
+                if wanted:
+                    with self.lock:
+                        self.backends = list(wanted)
+                        for p in wanted:
+                            self.healthy.setdefault(p, False)
+            except Exception:
+                pass
+            for port in list(self.backends):
                 ok = False
                 try:
                     with urllib.request.urlopen(
@@ -66,7 +81,7 @@ class Proxy:
 
     def pick(self):
         with self.lock:
-            healthy = [p for p in BACKENDS if self.healthy[p]]
+            healthy = [p for p in self.backends if self.healthy[p]]
             if not healthy:
                 return None
             self.rr = (self.rr + 1) % len(healthy)
@@ -162,6 +177,7 @@ def make_handler(px):
             with px.lock:
                 counts = dict(px.counts)
                 healthy = dict(px.healthy)
+                backends = list(px.backends)
                 in_flight = px.in_flight
             out = ["# HELP proxy_requests_total Requests through the proxy",
                    "# TYPE proxy_requests_total counter"]
@@ -169,7 +185,7 @@ def make_handler(px):
                 out.append(f'proxy_requests_total{{status="{st}"}} {v}')
             out.append("# HELP proxy_backend_up Replica healthy (1) or not (0)")
             out.append("# TYPE proxy_backend_up gauge")
-            for p in BACKENDS:
+            for p in backends:
                 out.append(f'proxy_backend_up{{backend="{p}"}} '
                            f"{1 if healthy.get(p) else 0}")
             out.append("# HELP proxy_in_flight_requests Requests in flight")

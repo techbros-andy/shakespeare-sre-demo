@@ -21,6 +21,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -35,6 +36,7 @@ DEFAULT_STATE = {
     "slow_ms": 0, "slow_pct": 0, "slow_ports": [], "fail": False,
     "hang_pct": 0, "degraded": False, "shed_pct": 100,
     "traffic_qps": 8, "retries": "OFF", "down": [],
+    "backends": [8101, 8102, 8103],
 }
 
 
@@ -210,6 +212,63 @@ class Control:
                       kind="engineering")
         return "down-list cleared — supervisor is restarting the replicas"
 
+    def add_replica(self):
+        """Start a 4th frontend replica (:8104) and add it to the proxy's
+        backend list (Ch 4 SLO control loop: add a server, watch latency
+        fall). The supervisor does NOT watch :8104; remove-replica stops
+        it again. Same command line the supervisor uses for :8101-8103."""
+        state = self.load_state()
+        backends = list(state.get("backends") or [8101, 8102, 8103])
+        if 8104 in backends:
+            return "replica :8104 already in the backend list"
+        pid = self.pid_of("frontend-8104")
+        if pid:
+            try:
+                os.kill(pid, 0)
+                return "replica :8104 already running"
+            except ProcessLookupError:
+                pass
+        cmd = [sys.executable,
+               os.path.join(self.demo_dir, "shakespeare", "frontend.py"),
+               "--port", "8104",
+               "--index", os.path.join(self.demo_dir, "data", "index.json"),
+               "--state", self.state_path,
+               "--flags", self.flags_path,
+               "--version-file", os.path.join(self.demo_dir, "VERSION"),
+               "--log", os.path.join(self.demo_dir, "logs",
+                                     "frontend-8104.log")]
+        proc = subprocess.Popen(
+            cmd, stdout=open(os.path.join(self.demo_dir, "logs",
+                                          "frontend-8104.out"), "a",
+                             encoding="utf-8"),
+            stderr=subprocess.STDOUT)
+        with open(os.path.join(self.demo_dir, "data", "pids",
+                               "frontend-8104.pid"), "w") as fh:
+            fh.write(str(proc.pid))
+        state["backends"] = sorted(set(backends) | {8104})
+        self.save_state(state)
+        self.log_toil("add-replica",
+                      "replica :8104 started (pid %d) and added to the "
+                      "proxy backend list" % proc.pid, kind="engineering")
+        return (f"replica :8104 started (pid {proc.pid}); proxy now "
+                f"round-robins over {state['backends']}")
+
+    def remove_replica(self):
+        """Stop :8104 and restore the 3-replica backend list."""
+        state = self.load_state()
+        pid = self.pid_of("frontend-8104")
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+        state["backends"] = [8101, 8102, 8103]
+        self.save_state(state)
+        self.log_toil("remove-replica",
+                      "replica :8104 stopped; proxy back to 3 replicas",
+                      kind="engineering")
+        return "replica :8104 stopped; proxy back to :8101 :8102 :8103"
+
     def do_action(self, action):
         state = self.load_state()
         if action == "surge":
@@ -225,6 +284,23 @@ class Control:
             state["fail"] = True
             msg = "search lookups now fail (HTTP 500)"
             self.log_toil("fail", msg)
+        elif action == "add-replica":
+            return self.add_replica()
+        elif action == "remove-replica":
+            return self.remove_replica()
+        elif action == "slow-5pct":
+            state["slow_pct"] = 5
+            state["slow_ms"] = 800
+            state["slow_ports"] = []
+            msg = ("5% of search requests now slow (+800 ms) — the tail "
+                   "demo (Ch 4)")
+            self.log_toil("slow-5pct", msg)
+        elif action == "slow-off":
+            state["slow_pct"] = 0
+            state["slow_ms"] = 0
+            state["slow_ports"] = []
+            msg = "slow-request injection cleared"
+            self.log_toil("slow-off", msg, kind="engineering")
         elif action == "kill-replica":
             return self.kill_replica()
         elif action == "restore-replica":
@@ -511,6 +587,10 @@ def make_handler(ctrl):
                 ("bad-config", "Bad config — push a breaking config (crash loop)"),
                 ("rollback", "Rollback — restore last good config"),
                 ("hang-5pct", "Hang 5% — 5% of requests never complete"),
+                ("slow-5pct", "Slow 5% — 5% of requests +800 ms (tail demo)"),
+                ("slow-off", "Slow off — clear slow-request injection"),
+                ("add-replica", "Add replica — start :8104 (control loop)"),
+                ("remove-replica", "Remove replica — stop :8104"),
                 ("retries-on", "Retries ON (Ch 14 experiment)"),
                 ("retries-off", "Retries OFF (Ch 14 experiment)"),
                 ("shed-1pct", "Shed to 1% — recovery (Ch 14)"),
